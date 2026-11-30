@@ -1,0 +1,79 @@
+# 朗読番組の自動係
+# ・収録スタジオから上がってきた mp3 を「リリース」の棚に移す
+# ・放送日が来た回だけで、お知らせ板（feed.xml）を作りなおして公開する
+# 毎朝6時（日本時間）と、置き場に何か上がったときに動く
+name: publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 21 * * *'   # 日本時間の朝6時
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: mp3 を棚に移す
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(incoming/*.mp3)
+          if [ ${#files[@]} -eq 0 ]; then echo "新しい mp3 はありません"; exit 0; fi
+          base=$(git rev-parse HEAD)
+          mkdir -p "$RUNNER_TEMP/mp3"
+          for f in "${files[@]}"; do
+            id=$(basename "$f" .mp3)
+            cp "$f" "$RUNNER_TEMP/mp3/"
+            node build.mjs setmp3 "$id" "https://github.com/${GITHUB_REPOSITORY}/releases/download/$id/$id.mp3" "$(stat -c %s "$f")"
+            git rm -q "$f"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          # 置き場を軽く保つため、これまでの歴史を1つにまとめてから送る（mp3 は歴史に残さない）
+          git checkout -q --orphan slim
+          git commit -qm "いまの番組データ（mp3 は棚へ）"
+          git push --force-with-lease=main:$base origin slim:main
+          for f in "$RUNNER_TEMP"/mp3/*.mp3; do
+            id=$(basename "$f" .mp3)
+            gh release view "$id" >/dev/null 2>&1 || gh release create "$id" --target main --title "$id" --notes "朗読 すべては今のためにあったこと $id"
+            gh release upload "$id" "$f" --clobber
+          done
+
+      - name: お知らせ板を作る
+        run: node build.mjs build
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  # 公開は別の係にする（同じ係で続けると、ときどき公開の荷物が見つからない：actions/deploy-pages#451）
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
