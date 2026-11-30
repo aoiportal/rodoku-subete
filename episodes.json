@@ -1,0 +1,18 @@
+{
+  "episodes": [
+    {
+      "id": "ep099",
+      "no": 99,
+      "bu": "",
+      "butitle": "みえないものを感じる",
+      "sho": "",
+      "title": "ご恩に気づくということ",
+      "desc": "テストです",
+      "date": "2026-11-30",
+      "duration": 97.2,
+      "image": "img/ep099.jpg",
+      "mp3": "https://github.com/aoiportal/rodoku-subete/releases/download/ep099/ep099.mp3",
+      "bytes": 3111981
+    }
+  ]
+}
